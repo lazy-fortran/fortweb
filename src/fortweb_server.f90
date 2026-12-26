@@ -8,7 +8,8 @@ module fortweb_server
     use, intrinsic :: iso_fortran_env, only: int64, error_unit, output_unit
     use fortweb_http, only: http_read_head, http_request_t, http_send_response
     use fortweb_posix, only: sock_close, sock_set_timeouts, tcp_accept
-    use fortweb_proc, only: proc_exit, proc_fork, proc_sleep_ms, proc_wait_any
+    use fortstd_system, only: time_sleep
+    use fortweb_proc, only: proc_exit, proc_fork, proc_wait_any
     implicit none
     private
 
@@ -46,7 +47,7 @@ contains
         do
             call proc_wait_any(pid, status)
             if (pid <= 0) then
-                call proc_sleep_ms(200)
+                call time_sleep(200000000_int64)
                 cycle
             end if
             do i = 1, processes
@@ -55,7 +56,7 @@ contains
                     ' ended with wait status ', status
                 call system_clock(now, rate)
                 ! A process that dies within a second of starting is crash-looping.
-                if (now - started(i) < rate) call proc_sleep_ms(1000)
+                if (now - started(i) < rate) call time_sleep(1000000000_int64)
                 call spawn(i)
             end do
         end do
@@ -73,7 +74,7 @@ contains
                 pids(slot) = proc_fork()
                 if (pids(slot) >= 0) exit
                 write (error_unit, '(a)') 'fortweb: cannot fork; retrying'
-                call proc_sleep_ms(1000)
+                call time_sleep(1000000000_int64)
             end do
             if (pids(slot) /= 0) return
             do

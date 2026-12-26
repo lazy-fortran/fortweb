@@ -2,7 +2,7 @@ module fortweb_static
     !! Files under a root directory, with content types and validators.
     use fortweb_http, only: http_percent_decode, http_request_t, http_send_response
     use fortweb_posix, only: sock_send_all
-    use fx_hash, only: sha256_string
+    use fortstd_hash, only: sha256_string
     implicit none
     private
 

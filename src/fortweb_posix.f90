@@ -2,6 +2,7 @@ module fortweb_posix
     !! TCP sockets through the C library, with Linux constants and struct
     !! layouts.
     use, intrinsic :: iso_c_binding
+    use fortstd_system, only: system_process_id
     implicit none
     private
 
@@ -123,11 +124,6 @@ module fortweb_posix
             integer(c_int16_t), value :: x
             integer(c_int16_t) :: y
         end function c_htons
-
-        function c_getpid() bind(C, name='getpid') result(pid)
-            import :: c_int
-            integer(c_int) :: pid
-        end function c_getpid
     end interface
 
 contains
@@ -183,7 +179,7 @@ contains
         call get_environment_variable('LISTEN_PID', value, status=ios)
         if (ios /= 0) return
         read (value, *, iostat=ios) pid
-        if (ios /= 0 .or. pid /= c_getpid()) return
+        if (ios /= 0 .or. pid /= system_process_id()) return
         fd = 3
     end function activated_listen_fd
 
