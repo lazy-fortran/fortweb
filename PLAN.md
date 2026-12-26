@@ -8,7 +8,7 @@ left behind.
 
 ## W1: base library
 
-- [ ] fx's general modules replaced by fortstd.
+- [x] fx's general modules replaced by fortstd.
 
 ## W2: client
 

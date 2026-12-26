@@ -5,7 +5,8 @@ program test_serve
     use fortweb_http, only: http_request_t, http_send_response
     use fortweb_posix, only: sock_bound_port, sock_close, sock_recv, sock_send_all, &
         sock_set_timeouts, tcp_connect, tcp_listen
-    use fortweb_proc, only: proc_exit, proc_fork, proc_pid, proc_sleep_ms
+    use fortstd_system, only: system_process_id
+    use fortweb_proc, only: proc_exit, proc_fork
     use fortweb_server, only: web_serve
     use fortweb_sse, only: sse_begin, sse_follow_dir, sse_send
     use fortweb_static, only: web_send_file
@@ -31,7 +32,7 @@ program test_serve
     character(len=64) :: name
     integer(c_int) :: rc
 
-    write (name, '(a,i0)') 'test_serve_root_', proc_pid()
+    write (name, '(a,i0)') 'test_serve_root_', system_process_id()
     root = trim(name)
     call execute_command_line('mkdir -p '//root)
     open (newunit=unit, file=root//'/index.html', status='replace', action='write')
