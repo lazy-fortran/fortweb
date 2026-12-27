@@ -1,7 +1,7 @@
 program test_events
     !! Event streams after the HTML standard, in pieces of every size.
     use fortstd_test, only: test_suite_t, test_suite_init, test_suite_summary, test_suite_exit, &
-        test_assert, test_assert_equal_str
+        test_assert_equal_str
     use fortweb_events
     implicit none
 
