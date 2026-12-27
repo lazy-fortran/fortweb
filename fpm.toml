@@ -2,7 +2,7 @@ name = "fortweb"
 version = "0.1.0"
 license = "MIT"
 author = "Christopher Albert"
-description = "HTTP server and client building blocks in Fortran over POSIX sockets"
+description = "HTTP client and server in Fortran"
 
 [build]
 auto-executables = false
@@ -20,4 +20,4 @@ implicit-external = false
 source-form = "free"
 
 [dependencies]
-fortstd = { git = "https://github.com/lazy-fortran/fortstd.git", rev = "901e54a73a78abd5a8b37a70ee4dd7eff0612b10" }
+fortstd = { git = "https://github.com/lazy-fortran/fortstd.git", rev = "fc3b0300154a9578c0a0469ee87b922649a658ba" }
