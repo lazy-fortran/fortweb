@@ -101,13 +101,28 @@ contains
             if (allocated(message%body)) then
                 write (number, '(i0)') len(message%body, int64)
                 text = text//'Content-Length: '//trim(number)//CRLF//CRLF
-                if (with_body) text = text//message%body
+                if (with_body) call append(text, message%body)
                 return
             end if
             text = text//'Content-Length: 0'//CRLF
         end if
         text = text//CRLF
     end subroutine add_rest
+
+    subroutine append(text, more)
+        !! Without a temporary, which LLVM Flang puts on the stack: a body can
+        !! be larger than that.
+        character(len=:), allocatable, intent(inout) :: text
+        character(len=*), intent(in) :: more
+        character(len=:), allocatable :: whole
+        integer(int64) :: n
+
+        n = len(text, int64)
+        allocate (character(len=n + len(more, int64)) :: whole)
+        whole(:n) = text
+        whole(n + 1:) = more
+        call move_alloc(whole, text)
+    end subroutine append
 
     pure logical function has_body(status)
         integer, intent(in) :: status
@@ -184,6 +199,7 @@ contains
         class(http_parser_t), intent(inout) :: self
         type(http_message_t), intent(out) :: message
         integer, intent(out) :: state
+        type(http_message_t) :: empty
         integer(int64) :: n, size
 
         do
@@ -203,7 +219,7 @@ contains
                 if (self%rest > 0) exit
                 if (self%answers .and. self%message%status/100 == 1 .and. self%message%status /= 101) then
                     ! "go on" and hints come before the answer
-                    self%message = http_message_t()
+                    self%message = empty
                     self%step = AT_HEAD
                     cycle
                 end if
@@ -308,6 +324,7 @@ contains
     subroutine give(self, message)
         type(http_parser_t), intent(inout) :: self
         type(http_message_t), intent(inout) :: message
+        type(http_message_t) :: empty
 
         message%status = self%message%status
         message%is_last = self%message%is_last
@@ -316,7 +333,7 @@ contains
         if (allocated(self%message%method)) call move_alloc(self%message%method, message%method)
         if (allocated(self%message%target)) call move_alloc(self%message%target, message%target)
         call move_alloc(self%message%body, message%body)
-        self%message = http_message_t()
+        self%message = empty
         self%n_body = 0
         self%without_body = .false.
         self%wants_continue = .false.

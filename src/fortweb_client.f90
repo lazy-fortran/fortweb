@@ -87,6 +87,7 @@ contains
 
         subroutine exchange()
             character(len=:), allocatable :: text, host
+            type(http_parser_t) :: fresh
             integer :: state
 
             if (.not. client%is_open) then
@@ -97,7 +98,9 @@ contains
                 end if
                 if (.not. status%ok()) return
                 client%is_open = .true.
-                client%parser = http_parser_t(most_body=client%most_body, answers=.true.)
+                client%parser = fresh
+                client%parser%most_body = client%most_body
+                client%parser%answers = .true.
             end if
             host = 'localhost'
             if (index(client%host, '/') /= 1) call url_host(client%host, client%port, host)
