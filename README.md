@@ -12,6 +12,9 @@ interface of [fortstd](https://github.com/lazy-fortran/fortstd), without C.
 | `fortweb_message` | HTTP/1.1 messages as texts, read from pieces of any size, without connections |
 | `fortweb_url` | Parts of a URL, codes such as `%20`, values in a query |
 
+It builds with fo, fpm and CMake (target `fortweb::fortweb`), with gfortran and
+LLVM Flang.
+
 A client:
 
 ```fortran

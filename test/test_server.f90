@@ -53,7 +53,7 @@ contains
         character(len=*), intent(in) :: folder
         type(web_server_t) :: server
         type(web_event_t) :: event
-        type(http_message_t) :: answer
+        type(http_message_t) :: answer, empty
         type(status_t) :: status
         integer :: late
 
@@ -72,7 +72,8 @@ contains
                 if (event%tag == 7) call web_tell(server, event%name, name='change')
                 cycle
             end if
-            answer = http_message_t(status=200)
+            answer = empty
+            answer%status = 200
             select case (target_path(event%request%target))
             case ('/echo')
                 answer%body = event%request%method//' '//event%request%body
@@ -85,7 +86,8 @@ contains
             case ('/now')
                 answer%body = 'at last'
                 call web_answer(server, late, answer)
-                answer = http_message_t(status=204)
+                answer = empty
+                answer%status = 204
             case ('/events')
                 call web_stream(server, event%guest)
                 call web_tell(server, 'welcome', guest=event%guest)
@@ -203,10 +205,11 @@ contains
         logical, intent(in), optional :: finish
         type(connection_t) :: connection
         character(len=:), allocatable :: part
-        integer :: i, step
+        character(len=9000000), save :: all         ! joined texts of this size may not fit on the stack
+        integer :: i, n, step
         step = max(1, len(text))
         if (present(pieces)) step = pieces
-        reply = ''
+        n = 0
         call network_connect(connection, '127.0.0.1', port, status, 10*SECOND)
         do i = 1, len(text), step
             call network_send(connection, text(i:min(len(text), i + step - 1)), status)
@@ -216,8 +219,10 @@ contains
         do
             call network_receive(connection, part, status, SECOND/2)
             if (.not. status%ok() .or. len(part) == 0) exit
-            reply = reply//part
+            all(n + 1:n + len(part)) = part
+            n = n + len(part)
         end do
+        reply = all(:n)
         call network_close(connection, status)
     end subroutine talk
 

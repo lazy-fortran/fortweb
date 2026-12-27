@@ -61,12 +61,12 @@ contains
     subroutine pieces()
         !! Cut at every place, and byte by byte.
         character(len=*), parameter :: ALL = CHUNKED//POST//GET
-        type(http_parser_t) :: parser
+        type(http_parser_t) :: parser, fresh
         integer :: i, n, wrong
         character(len=:), allocatable :: bodies
         wrong = 0
         do i = 0, len(ALL)
-            parser = http_parser_t()
+            parser = fresh
             bodies = ''
             n = 0
             call parser%add(ALL(:i))
@@ -77,7 +77,7 @@ contains
                 wrong = wrong + 1
         end do
         call check(wrong == 0, 'the same messages from any two pieces')
-        parser = http_parser_t()
+        parser = fresh
         bodies = ''
         n = 0
         do i = 1, len(ALL)
@@ -213,7 +213,7 @@ contains
     end subroutine parts
 
     subroutine writing()
-        type(http_message_t) :: message
+        type(http_message_t) :: message, empty
         character(len=:), allocatable :: text
         message%method = 'POST'
         message%target = '/claim'
@@ -223,7 +223,7 @@ contains
         call request_text(message, 'here:80', text)
         call test_assert_equal_str(suite, 'POST /claim HTTP/1.1'//NL//'Host: here:80'//NL//'Fx-Number: 1'//NL// &
             'X: a'//NL//'Content-Length: 3'//NL//NL//'abc', text, 'a request')
-        message = http_message_t()
+        message = empty
         message%status = 200
         message%body = 'abc'
         message%is_last = .true.
@@ -233,7 +233,7 @@ contains
         call answer_text(message, text, without_body=.true.)
         call test_assert_equal_str(suite, 'HTTP/1.1 200 OK'//NL//'Connection: close'//NL//'Content-Length: 3'//NL//NL, &
             text, 'an answer to HEAD')
-        message = http_message_t()
+        message = empty
         message%status = 304
         call answer_text(message, text)
         call test_assert_equal_str(suite, 'HTTP/1.1 304 Not Modified'//NL//NL, text, 'an answer without a size')

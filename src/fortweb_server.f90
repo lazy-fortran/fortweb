@@ -285,6 +285,7 @@ contains
         integer(int64), intent(in) :: now
         type(guest_t), allocatable :: grown(:)
         type(connection_t) :: refused
+        type(guest_t) :: nobody
         type(status_t) :: status
         integer :: place
 
@@ -301,7 +302,7 @@ contains
             call move_alloc(grown, server%guests)
         end if
         server%last_number = modulo(server%last_number, huge(1)) + 1
-        server%guests(place) = guest_t()
+        server%guests(place) = nobody
         server%guests(place)%number = server%last_number
         server%guests(place)%connection = connection
         server%guests(place)%parser%most_body = server%most_body
@@ -313,12 +314,13 @@ contains
     subroutine drop(server, place)
         type(web_server_t), intent(inout) :: server
         integer, intent(in) :: place
+        type(guest_t) :: nobody
         type(status_t) :: ignored
 
         call queue_remove(server%queue, 2*place)
         call queue_remove(server%queue, 2*place + 1)
         call network_close(server%guests(place)%connection, ignored)
-        server%guests(place) = guest_t()
+        server%guests(place) = nobody
     end subroutine drop
 
     subroutine next_request(server, place, now, event)
