@@ -20,6 +20,7 @@ program test_message
     call requests()
     call pieces()
     call answers()
+    call parts()
     call refusals()
     call limits()
     call writing()
@@ -108,9 +109,7 @@ contains
         parser%answers = .true.
         call parser%add('HTTP/1.1 100 Continue'//NL//NL//'HTTP/1.1 200 OK'//NL//'Content-Length: 3'//NL//NL//'abc')
         call parser%next(message, state)
-        call check(message%status == 100, 'an answer before the answer')
-        call parser%next(message, state)
-        call check(message%status == 200 .and. message%body == 'abc', 'an answer with a size')
+        call check(message%status == 200 .and. message%body == 'abc', '"go on" is not the answer')
         parser%without_body = .true.
         call parser%add('HTTP/1.1 200'//NL//'Content-Length: 3'//NL//NL//'HTTP/1.1 304 Not Modified'//NL// &
             'Content-Length: 9'//NL//NL//'HTTP/1.0 404 Not Found'//NL//NL//'no')
@@ -183,6 +182,35 @@ contains
         call parser%next(message, state)
         call check(state == PARSER_HAS_MESSAGE .and. message%body == repeat('y', 1000), 'the longest body in chunks')
     end subroutine limits
+
+    subroutine parts()
+        !! An answer that is used before it is complete.
+        type(http_parser_t) :: parser
+        type(http_message_t) :: message
+        character(len=:), allocatable :: text
+        integer :: state, status
+        parser%answers = .true.
+        call parser%add('HTTP/1.1 200 OK'//NL//'Transfer-Encoding: chun')
+        call parser%next(message, state)
+        call parser%take(status, text)
+        call check(status == 0 .and. len(text) == 0, 'half a head')
+        call parser%add('ked'//NL//NL//'3'//NL//'abc'//NL//'4'//NL//'de')
+        call parser%next(message, state)
+        call parser%take(status, text)
+        call check(state == PARSER_NEEDS_MORE .and. status == 200 .and. text == 'abcde', 'the first part')
+        call parser%take(status, text)
+        call check(status == 200 .and. len(text) == 0, 'nothing new')
+        call parser%add('fg'//NL//'0'//NL//NL)
+        call parser%next(message, state)
+        call check(state == PARSER_HAS_MESSAGE .and. message%body == 'fg', 'the end has only the last part')
+        call parser%add('HTTP/1.1 200 OK'//NL//'Content-Length: 5'//NL//NL//'abc')
+        call parser%next(message, state)
+        call parser%take(status, text)
+        call check(text == 'abc', 'a part of an answer with a size')
+        call parser%add('de')
+        call parser%next(message, state)
+        call check(state == PARSER_HAS_MESSAGE .and. message%body == 'de', 'its last part')
+    end subroutine parts
 
     subroutine writing()
         type(http_message_t) :: message

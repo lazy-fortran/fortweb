@@ -39,6 +39,8 @@ module fortweb_message
         procedure :: add => parser_add
         procedure :: next => parser_next
         procedure :: finish => parser_finish
+        procedure :: take => parser_take
+        procedure :: waiting => parser_waiting
     end type http_parser_t
 
     integer, parameter :: AT_HEAD = 0, AT_BODY = 1, AT_CHUNK_SIZE = 2, AT_CHUNK = 3, AT_CHUNK_END = 4, &
@@ -55,11 +57,19 @@ contains
 
     subroutine request_text(message, host, text)
         !! `host` is the name of the server, with its port unless that is 80.
+        !! GET and "/" stand for a method and a target that are not there.
         type(http_message_t), intent(in) :: message
         character(len=*), intent(in) :: host
         character(len=:), allocatable, intent(out) :: text
 
-        text = message%method//' '//message%target//' HTTP/1.1'//CRLF//'Host: '//host//CRLF
+        text = 'GET '
+        if (allocated(message%method)) text = message%method//' '
+        if (allocated(message%target)) then
+            text = text//message%target
+        else
+            text = text//'/'
+        end if
+        text = text//' HTTP/1.1'//CRLF//'Host: '//host//CRLF
         call add_rest(message, .true., text)
     end subroutine request_text
 
@@ -80,6 +90,7 @@ contains
         type(http_message_t), intent(in) :: message
         logical, intent(in) :: with_body
         character(len=:), allocatable, intent(inout) :: text
+        character(len=20) :: number     ! `str` is not for several threads, see README.md
         integer :: i
 
         do i = 1, message%names%n
@@ -88,7 +99,8 @@ contains
         if (message%is_last) text = text//'Connection: close'//CRLF
         if (message%status == 0 .or. has_body(message%status)) then
             if (allocated(message%body)) then
-                text = text//'Content-Length: '//str(len(message%body, int64))//CRLF//CRLF
+                write (number, '(i0)') len(message%body, int64)
+                text = text//'Content-Length: '//trim(number)//CRLF//CRLF
                 if (with_body) text = text//message%body
                 return
             end if
@@ -189,6 +201,13 @@ contains
             case (AT_BODY)
                 call move_body(self)
                 if (self%rest > 0) exit
+                if (self%answers .and. self%message%status/100 == 1 .and. self%message%status /= 101) then
+                    ! "go on" and hints come before the answer
+                    self%message = http_message_t()
+                    self%step = AT_HEAD
+                    cycle
+                end if
+                if (self%n_body < len(self%message%body, int64)) self%message%body = self%message%body(:self%n_body)
                 call give(self, message)
                 state = PARSER_HAS_MESSAGE
                 return
@@ -262,6 +281,29 @@ contains
             state = PARSER_REFUSES
         end if
     end subroutine parser_finish
+
+    subroutine parser_take(self, status, text)
+        !! What has arrived of an answer that goes on, such as a stream of
+        !! events, without what was taken before. Call it after `next`. The
+        !! status is 0 until the head is complete.
+        class(http_parser_t), intent(inout) :: self
+        integer, intent(out) :: status
+        character(len=:), allocatable, intent(out) :: text
+
+        status = 0
+        text = ''
+        if (self%step == AT_HEAD .or. self%step == REFUSED) return
+        status = self%message%status
+        text = self%message%body(:self%n_body)
+        self%n_body = 0
+    end subroutine parser_take
+
+    pure integer(int64) function parser_waiting(self)
+        !! Bytes that were added and not yet used.
+        class(http_parser_t), intent(in) :: self
+
+        parser_waiting = self%last - self%first + 1
+    end function parser_waiting
 
     subroutine give(self, message)
         type(http_parser_t), intent(inout) :: self
@@ -415,7 +457,7 @@ contains
                 return
             end if
             name = to_lower(line(:colon - 1))
-            value = unpadded(line(colon + 1:))
+            call remove_blanks(line(colon + 1:), value)
             select case (name)
             case ('content-length')
                 number = decimal(value)
@@ -487,18 +529,16 @@ contains
         end if
     end subroutine read_status_line
 
-    pure function unpadded(text) result(inner)
+    pure subroutine remove_blanks(text, inner)
+        !! Around the text.
         character(len=*), intent(in) :: text
-        character(len=:), allocatable :: inner
+        character(len=:), allocatable, intent(out) :: inner
         integer :: first
 
         first = verify(text, BLANKS)
-        if (first == 0) then
-            inner = ''
-        else
-            inner = text(first:verify(text, BLANKS, back=.true.))
-        end if
-    end function unpadded
+        inner = ''
+        if (first > 0) inner = text(first:verify(text, BLANKS, back=.true.))
+    end subroutine remove_blanks
 
     pure integer(int64) function decimal(text)
         !! -1 for anything but digits, and for more than 18 of them.
@@ -551,6 +591,7 @@ contains
         case (404); phrase = 'Not Found'
         case (405); phrase = 'Method Not Allowed'
         case (413); phrase = 'Content Too Large'
+        case (409); phrase = 'Conflict'
         case (415); phrase = 'Unsupported Media Type'
         case (416); phrase = 'Range Not Satisfiable'
         case (431); phrase = 'Request Header Fields Too Large'
