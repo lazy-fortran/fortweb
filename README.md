@@ -2,10 +2,12 @@
 
 HTTP server building blocks in Fortran over POSIX sockets, with no C sources
 and no upstream dependencies beyond the C library. [Source](https://github.com/lazy-fortran/fortweb).
-It serves [FortShell](https://github.com/lazy-fortran/fortshell). Linux only.
+It serves [FortShell](https://github.com/lazy-fortran/fortshell). Linux only, except for
+`fortweb_message`, which runs everywhere.
 
 | Module | Contents |
 | --- | --- |
+| `fortweb_message` | Whole HTTP/1.1 messages as texts for clients and servers, read from pieces of any size |
 | `fortweb_posix` | TCP listen, accept, connect, send and receive, socket activation |
 | `fortweb_http` | HTTP/1.1 request parsing and responses, one request per connection |
 | `fortweb_server` | Pre-forked processes around one handler procedure, replaced when they die |
