@@ -7,7 +7,7 @@ if(NOT TARGET fortstd::fortstd)
     include(FetchContent)
     FetchContent_Declare(fortstd
         GIT_REPOSITORY https://github.com/lazy-fortran/fortstd.git
-        GIT_TAG c4829d79e9b9f65df6867e6523cea6a695510e49
+        GIT_TAG 1483154066a4277e37ff7adb860be2e7f756b932
     )
     FetchContent_MakeAvailable(fortstd)
 endif()
@@ -28,7 +28,7 @@ endif()
 
 if(FORTWEB_BUILD_TESTS)
     enable_testing()
-    foreach(name IN ITEMS events message server url)
+    foreach(name IN ITEMS events message server services url)
         add_executable(fortweb_test_${name} test/test_${name}.f90)
         target_link_libraries(fortweb_test_${name} PRIVATE fortweb)
         add_test(NAME fortweb_${name} COMMAND fortweb_test_${name})
