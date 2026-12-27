@@ -4,11 +4,14 @@ license = "MIT"
 author = "Christopher Albert"
 description = "HTTP server and client building blocks in Fortran over POSIX sockets"
 
-# The flags of a package reach its own sources only, in every profile: the
-# request parsers keep their bounds checks in release builds of consumers.
 [build]
 auto-executables = false
 auto-tests = true
+
+# These flags reach the sources of this package only, in every profile: the
+# request parsers keep their bounds checks in release builds of consumers.
+# Released fpm rejects flags under [build] and skips this table.
+[extra.fo]
 flags = ["-fcheck=bounds"]
 
 [fortran]
