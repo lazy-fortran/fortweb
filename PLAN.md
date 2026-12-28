@@ -28,3 +28,11 @@ Acceptance: fortscan finds a scanner announced by a test responder.
 
 - TLS without a C library, in the planned library `fortcrypt`.
 - Redirects are left to the caller, who finds the header line `Location`.
+
+## Role in the stack
+
+By the [architecture](https://github.com/lazy-fortran/.github/blob/main/ARCHITECTURE.md) fortweb carries HTTP for every service: `dat serve`, tasks of fx, S3, model servers and web services.
+
+- [ ] Values as streams of any size without a copy in memory, with parts (`Range`) and conditions (`If-Match`, `If-None-Match`).
+- [ ] Several cores for one server, each with its own connections.
+- [ ] Measured against nginx and MinIO: throughput, median and slowest 1 % of the waiting times.
