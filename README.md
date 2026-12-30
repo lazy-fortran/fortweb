@@ -6,10 +6,11 @@ interface of [fortstd](https://github.com/lazy-fortran/fortstd), without C.
 | Module | Contents |
 | --- | --- |
 | `fortweb_fetch` | Thousands of requests at once in one thread, on connections that stay open |
-| `fortweb_client` | Requests over one connection that stays open, each with a time limit |
+| `fortweb_client` | Requests with http and https over one connection that stays open, each with a time limit |
 | `fortweb_hub` | Server on several cores for thousands of connections, with streams, events and compressed answers |
 | `fortweb_static` | Pages from memory and files of any size from the disk, also in parts (`Range`) |
-| `fortweb_cover` | The place for encryption between the hub and the network |
+| `fortweb_cover` | The place for encryption between a client or the hub and the network |
+| `fortweb_tls` | The TLS client of [fortcrypt](https://github.com/lazy-fortran/fortcrypt) as such a cover |
 | `fortweb_server` | Server that waits for all connections at once in one thread, with event streams |
 | `fortweb_files` | Answers from files below a folder, with content types and SHA-256 validators |
 | `fortweb_events` | Server-sent events, written and read |
@@ -33,6 +34,17 @@ call web_ask('http://127.0.0.1:8080/items', request, answer, status)
 if (status%ok()) print *, answer%status, answer%body
 ```
 
+For https the server has to prove its name to an authority of the system, or to those in `trust`:
+
+```fortran
+type(trust_t), target :: trust                  ! of fortcrypt
+type(web_client_t) :: client
+
+call trust_system(trust, status)
+call web_ask('https://example.org/', request, answer, status, trust=trust)
+call client_open(client, 'example.org', 443, tls_cover, c_loc(trust))   ! for many requests
+```
+
 Many requests at once:
 
 ```fortran
@@ -52,7 +64,7 @@ if (found) print *, answer%tag, answer%status%ok(), answer%code, answer%body
 `fetch_limits_t` has the limits. A body that is cut or ends too early has
 `is_whole = .false.`, a redirect is an answer like any other, and a request that
 does no harm twice is repeated once if the server had just closed a resting
-connection.
+connection. With `cover=tls_cover, cover_context=c_loc(trust)` it opens https too.
 
 A server on several cores:
 
@@ -110,8 +122,10 @@ answered later than the next one.
 
 ## Limits
 
-- Nothing is encrypted. A reverse proxy in front of the server does that until
-  a library extends `web_cover_t`.
+- The servers do not encrypt. A reverse proxy in front of them does that until
+  a library extends `web_cover_t` for servers.
+- Nobody outside has reviewed fortcrypt. Use https for public pages and not to
+  protect secrets.
 - A long calculation between two calls of `web_wait` holds up all connections of
   `fortweb_server`, one in `answer` those of its loop. In both servers
   a runtime error ends the server. Let the system start it again.

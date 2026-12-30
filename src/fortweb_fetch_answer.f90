@@ -2,7 +2,7 @@ module fortweb_fetch_answer
     !! The answer to a request of a fetcher as it arrives.
     use, intrinsic :: iso_fortran_env, only: int64
     use fortstd_status, only: status_fail, status_t, STD_ERR_FORMAT, STD_ERR_IO
-    use fortweb_body, only: body_begin, body_next, BODY_DONE, BODY_NEEDS_MORE, BODY_PIECE, BODY_WRONG
+    use fortweb_body, only: body_begin, body_next, body_until_end, BODY_DONE, BODY_NEEDS_MORE, BODY_PIECE, BODY_WRONG
     use fortweb_fetch_state
     use fortweb_head, only: head_length, head_parse
     implicit none
@@ -82,6 +82,8 @@ contains
             case (BODY_DONE)
                 has_ended = .true.
                 task%answer%is_whole = .true.
+                ! with a cover an end that the server has not announced may be the work of somebody else
+                if (body_until_end(line%body) .and. allocated(line%cover)) task%answer%is_whole = line%cover%has_finished
                 exit
             case (BODY_WRONG)
                 status = status_fail(STD_ERR_IO, 'the body of the answer is wrong or ends too early')

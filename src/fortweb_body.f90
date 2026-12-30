@@ -6,7 +6,7 @@ module fortweb_body
     implicit none
     private
 
-    public :: body_begin, body_next
+    public :: body_begin, body_next, body_until_end
 
     integer, parameter, public :: BODY_NEEDS_MORE = 0, BODY_PIECE = 1, BODY_DONE = 2, BODY_WRONG = 3
 
@@ -40,6 +40,13 @@ contains
             body%step = UNTIL_END
         end if
     end subroutine body_begin
+
+    pure logical function body_until_end(body)
+        !! Only the end of the connection shows where the body ends.
+        type(body_t), intent(in) :: body
+
+        body_until_end = body%step == UNTIL_END
+    end function body_until_end
 
     pure subroutine body_next(body, text, first, last, state, from, to, is_closed)
         !! Of text(first:last), which has not been used, `first` moves behind
