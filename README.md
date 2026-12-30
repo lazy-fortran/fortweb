@@ -5,6 +5,7 @@ interface of [fortstd](https://github.com/lazy-fortran/fortstd), without C.
 
 | Module | Contents |
 | --- | --- |
+| `fortweb_fetch` | Thousands of requests at once in one thread, on connections that stay open |
 | `fortweb_client` | Requests over one connection that stays open, each with a time limit |
 | `fortweb_hub` | Server on several cores for thousands of connections, with streams, events and compressed answers |
 | `fortweb_static` | Pages from memory and files of any size from the disk, also in parts (`Range`) |
@@ -31,6 +32,27 @@ call request%set('Content-Type', 'application/json')
 call web_ask('http://127.0.0.1:8080/items', request, answer, status)
 if (status%ok()) print *, answer%status, answer%body
 ```
+
+Many requests at once:
+
+```fortran
+type(web_fetcher_t) :: fetcher
+type(fetch_request_t) :: request
+type(fetch_answer_t) :: answer
+
+call fetch_open(fetcher, status, allows=is_public)  ! asked for each address
+request%url = 'http://127.0.0.1:8080/items'
+request%tag = 17
+call fetch_start(fetcher, request)                  ! returns at once
+...
+call fetch_next(fetcher, answer, found, limit=1000000000_int64)
+if (found) print *, answer%tag, answer%status%ok(), answer%code, answer%body
+```
+
+`fetch_limits_t` has the limits. A body that is cut or ends too early has
+`is_whole = .false.`, a redirect is an answer like any other, and a request that
+does no harm twice is repeated once if the server had just closed a resting
+connection.
 
 A server on several cores:
 
