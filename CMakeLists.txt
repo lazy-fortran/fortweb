@@ -7,7 +7,7 @@ if(NOT TARGET fortstd::fortstd)
     include(FetchContent)
     FetchContent_Declare(fortstd
         GIT_REPOSITORY https://github.com/lazy-fortran/fortstd.git
-        GIT_TAG fc88cbc5a3b66dc4f01b0e8830505efe02612afb
+        GIT_TAG 6c433d9685202db19f4b3ed5929fa8a38aa0181d
     )
     FetchContent_MakeAvailable(fortstd)
 endif()
@@ -16,7 +16,7 @@ if(NOT TARGET fortcrypt::fortcrypt)
     include(FetchContent)
     FetchContent_Declare(fortcrypt
         GIT_REPOSITORY https://github.com/lazy-fortran/fortcrypt.git
-        GIT_TAG 77084e69022e74524f13c35d0fadf21372898647
+        GIT_TAG 56890aa6e56645deef5ed5423b259646388b0782
     )
     FetchContent_MakeAvailable(fortcrypt)
 endif()
@@ -25,7 +25,7 @@ if(NOT TARGET fortzip::fortzip)
     include(FetchContent)
     FetchContent_Declare(fortzip
         GIT_REPOSITORY https://github.com/lazy-fortran/fortzip.git
-        GIT_TAG 594f94881c50ec40ad56361951911e97b304f6cc
+        GIT_TAG 9a034dcb63d7cfc92f742e1e13594738fb6039b0
     )
     FetchContent_MakeAvailable(fortzip)     # it has no CMake build of its own
     file(GLOB FORTZIP_SOURCES CONFIGURE_DEPENDS "${fortzip_SOURCE_DIR}/src/*.f90")
