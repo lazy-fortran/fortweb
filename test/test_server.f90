@@ -364,6 +364,11 @@ contains
         call client_ask(client, request, answer, status)
         call check(.not. status%ok() .and. .not. client%is_open, 'a longer answer than expected')
         call client_close(client)
+        call client_open(client, '192.0.2.1', 80)            ! for documents only (RFC 5737), so nobody answers there
+        client%connect_limit = SECOND/5
+        start = time_steady()
+        call client_ask(client, request, answer, status, 5*SECOND)
+        call check(.not. status%ok() .and. time_steady() - start < 2*SECOND, 'a computer that is switched off')
     end subroutine failures
 
 end program test_server

@@ -24,6 +24,7 @@ module fortweb_client
     type, public :: web_client_t
         logical :: is_open = .false.                    ! connected, by the request before
         integer(int64) :: most_body = 1073741824_int64  ! bytes of an answer, more is an error
+        integer(int64) :: connect_limit = huge(0_int64) ! nanoseconds to connect, within the limit of the request
         character(len=:), allocatable, private :: host
         integer, private :: port = 0
         type(connection_t), private :: connection
@@ -173,9 +174,11 @@ contains
         character(len=:), allocatable :: early
 
         if (index(client%host, '/') == 1) then
-            call network_connect_local(client%connection, client%host, status, rest(deadline))
+            call network_connect_local(client%connection, client%host, status, &
+                min(client%connect_limit, rest(deadline)))
         else
-            call network_connect(client%connection, client%host, client%port, status, rest(deadline))
+            call network_connect(client%connection, client%host, client%port, status, &
+                min(client%connect_limit, rest(deadline)))
         end if
         if (.not. status%ok()) return
         client%is_open = .true.
