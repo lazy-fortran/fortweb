@@ -350,8 +350,8 @@ contains
         type(http_message_t) :: request, answer
         type(web_client_t) :: client
         integer(int64) :: start
-        call web_ask('https://127.0.0.1/', request, answer, status)
-        call check(status%code == STD_ERR_UNSUPPORTED, 'no https')
+        call web_ask('ftp://127.0.0.1/', request, answer, status)
+        call check(status%code == STD_ERR_UNSUPPORTED, 'no ftp')
         call web_ask('nonsense', request, answer, status)
         call check(.not. status%ok(), 'no URL')
         start = time_steady()
