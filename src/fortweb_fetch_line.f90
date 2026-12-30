@@ -211,8 +211,9 @@ contains
         integer, intent(in) :: place
 
         associate (line => state%lines(place))
+            line%task%answer%time_connected = 0
             if (line%is_used) then
-                line%task%answer%time_connected = 0
+                line%task%answer%time_connected = max(1_int64, state%now - line%task%started)
                 call begin_sending(state, place)
             else if (line%task%addresses%n > 0) then
                 line%task%n_tried = 0
