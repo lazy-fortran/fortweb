@@ -4,6 +4,8 @@ module fortweb_message
     !! in pieces of any size, and whole messages come out.
     use, intrinsic :: iso_fortran_env, only: int64
     use fortstd_string, only: str, string_list_t, to_lower
+    use fortweb_body, only: body_begin, body_next, body_t, BODY_DONE, BODY_NEEDS_MORE, BODY_PIECE, BODY_WRONG
+    use fortweb_head, only: has_body, head_length, head_parse, http_head_t, CRLF
     implicit none
     private
 
@@ -32,8 +34,9 @@ module fortweb_message
         character(len=:), allocatable, private :: buffer
         integer(int64), private :: first = 1, last = 0      ! bytes in it that are not used yet
         integer, private :: step = 0
-        integer(int64), private :: rest = 0                 ! bytes of the body or chunk to come
-        integer(int64), private :: n_body = 0, searched = 0
+        type(body_t), private :: body
+        integer(int64), private :: n_body = 0
+        integer, private :: searched = 0
         type(http_message_t), private :: message
     contains
         procedure :: add => parser_add
@@ -43,13 +46,7 @@ module fortweb_message
         procedure :: waiting => parser_waiting
     end type http_parser_t
 
-    integer, parameter :: AT_HEAD = 0, AT_BODY = 1, AT_CHUNK_SIZE = 2, AT_CHUNK = 3, AT_CHUNK_END = 4, &
-        AT_TRAILER = 5, UNTIL_END = 6, REFUSED = 7
-    character(len=2), parameter :: CRLF = achar(13)//achar(10)
-    character(len=*), parameter :: BLANKS = ' '//achar(9)
-    character(len=*), parameter :: DIGITS = '0123456789'
-    character(len=*), parameter :: NAME_LETTERS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'// &
-        DIGITS//"!#$%&'*+-.^_`|~"
+    integer, parameter :: AT_HEAD = 0, AT_BODY = 1, REFUSED = 2
 
 contains
 
@@ -82,7 +79,7 @@ contains
 
         with_body = .true.
         if (present(without_body)) with_body = .not. without_body
-        text = 'HTTP/1.1 '//str(message%status)//' '//status_phrase(message%status)//CRLF
+        text = 'HTTP/1.1 '//str(message%status)//' '//trim(status_phrase(message%status))//CRLF
         call add_rest(message, with_body, text)
     end subroutine answer_text
 
@@ -124,12 +121,6 @@ contains
         call move_alloc(whole, text)
     end subroutine append
 
-    pure logical function has_body(status)
-        integer, intent(in) :: status
-
-        has_body = status >= 200 .and. status /= 204 .and. status /= 304
-    end function has_body
-
     function message_header(self, name) result(value)
         !! Empty if there is no such line. The name is written in small letters.
         class(http_message_t), intent(in) :: self
@@ -164,17 +155,9 @@ contains
         class(http_parser_t), intent(inout) :: self
         character(len=*), intent(in) :: text
         character(len=:), allocatable :: grown
-        integer(int64) :: used, n, direct
+        integer(int64) :: used, n
 
-        direct = 0
-        if (self%step == AT_BODY .and. self%first > self%last) then
-            ! the common case of a long body: straight to its place
-            direct = min(len(text, int64), self%rest)
-            self%message%body(self%n_body + 1:self%n_body + direct) = text(:direct)
-            self%n_body = self%n_body + direct
-            self%rest = self%rest - direct
-        end if
-        n = len(text, int64) - direct
+        n = len(text, int64)
         if (n == 0) return
         if (.not. allocated(self%buffer)) allocate (character(len=max(65536_int64, n)) :: self%buffer)
         used = self%last - self%first + 1
@@ -189,7 +172,7 @@ contains
             self%first = 1
             self%last = used
         end if
-        self%buffer(self%last + 1:self%last + n) = text(direct + 1:)
+        self%buffer(self%last + 1:self%last + n) = text
         self%last = self%last + n
     end subroutine parser_add
 
@@ -199,85 +182,114 @@ contains
         class(http_parser_t), intent(inout) :: self
         type(http_message_t), intent(out) :: message
         integer, intent(out) :: state
+
+        call advance(self, message, state, .false.)
+    end subroutine parser_next
+
+    subroutine advance(self, message, state, is_closed)
+        class(http_parser_t), intent(inout) :: self
+        type(http_message_t), intent(inout) :: message
+        integer, intent(out) :: state
+        logical, intent(in) :: is_closed
         type(http_message_t) :: empty
-        integer(int64) :: n, size
 
         do
-            select case (self%step)
-            case (AT_HEAD)
-                n = head_length(self)
-                if (n == 0) then
-                    if (self%last - self%first + 1 > self%most_head) call refuse(self, 431)
-                    if (self%step /= REFUSED) exit
-                    cycle
-                end if
-                call read_head(self, self%buffer(self%first:self%first + n - 1))
-                self%first = self%first + n
-                self%searched = 0
-            case (AT_BODY)
-                call move_body(self)
-                if (self%rest > 0) exit
-                if (self%answers .and. self%message%status/100 == 1 .and. self%message%status /= 101) then
-                    ! "go on" and hints come before the answer
-                    self%message = empty
-                    self%step = AT_HEAD
-                    cycle
-                end if
-                if (self%n_body < len(self%message%body, int64)) self%message%body = self%message%body(:self%n_body)
-                call give(self, message)
-                state = PARSER_HAS_MESSAGE
-                return
-            case (AT_CHUNK_SIZE)
-                n = line_length(self)
-                if (n < 0) exit
-                size = chunk_size(self%buffer(self%first:self%first + n - 1))
-                self%first = self%first + n + 2
-                if (size < 0) then
-                    call refuse(self, 400)
-                else if (size > self%most_body - self%n_body) then
-                    call refuse(self, 413)
-                else if (size == 0) then
-                    self%step = AT_TRAILER
-                else
-                    call make_room(self%message%body, self%n_body, self%n_body + size)
-                    self%rest = size
-                    self%step = AT_CHUNK
-                end if
-            case (AT_CHUNK)
-                call move_body(self)
-                if (self%rest > 0) exit
-                self%step = AT_CHUNK_END
-            case (AT_CHUNK_END)
-                if (self%last - self%first + 1 < 2) exit
-                self%step = AT_CHUNK_SIZE
-                if (self%buffer(self%first:self%first + 1) /= CRLF) call refuse(self, 400)
-                self%first = self%first + 2
-            case (AT_TRAILER)
-                n = line_length(self)
-                if (n < 0) exit
-                self%first = self%first + n + 2
-                if (n > 0 .or. self%step == REFUSED) cycle
-                self%message%body = self%message%body(:self%n_body)
-                call give(self, message)
-                state = PARSER_HAS_MESSAGE
-                return
-            case (UNTIL_END)
-                n = self%last - self%first + 1
-                if (n > self%most_body - self%n_body) then
-                    call refuse(self, 413)
-                    cycle
-                end if
-                call make_room(self%message%body, self%n_body, self%n_body + n)
-                self%rest = n
-                call move_body(self)
-                exit
-            case (REFUSED)
-                state = PARSER_REFUSES
-                return
-            end select
+            state = PARSER_REFUSES
+            if (self%step == REFUSED) return
+            state = PARSER_NEEDS_MORE
+            if (self%step == AT_HEAD) call take_head(self)
+            if (self%step == REFUSED) cycle
+            if (self%step == AT_HEAD) return
+            call take_body(self, is_closed, state)
+            if (state /= PARSER_HAS_MESSAGE) return
+            if (.not. self%answers .or. self%message%status/100 /= 1 .or. self%message%status == 101) exit
+            ! "go on" and hints come before the answer
+            self%message = empty
+            self%step = AT_HEAD
         end do
-        state = PARSER_NEEDS_MORE
-    end subroutine parser_next
+        call give(self, message)
+    end subroutine advance
+
+    subroutine take_head(self)
+        type(http_parser_t), intent(inout) :: self
+        type(http_head_t) :: head
+        integer :: n, k
+
+        if (.not. allocated(self%buffer)) return
+        do while (self%last - self%first >= 1 .and. self%searched == 0)
+            ! some clients send an empty line after a body
+            if (self%buffer(self%first:self%first + 1) /= CRLF) exit
+            self%first = self%first + 2
+        end do
+        n = head_length(self%buffer(self%first:min(self%last, self%first + self%most_head - 1)), self%searched)
+        if (n == 0) then
+            self%searched = int(min(self%last - self%first + 1, int(self%most_head, int64)))
+            if (self%last - self%first + 1 >= self%most_head) call refuse(self, 431)
+            return
+        end if
+        self%searched = 0
+        associate (text => self%buffer(self%first:self%first + n - 1))
+            call head_parse(text, self%answers, head)
+            self%message%body = ''
+            self%step = AT_BODY
+            if (head%refusal /= 0) call refuse(self, head%refusal)
+            if (self%step /= REFUSED .and. .not. self%answers) then
+                self%message%method = text(head%method%first:head%method%last)
+                self%message%target = text(head%target%first:head%target%last)
+            end if
+            do k = 1, head%n
+                call self%message%names%push(to_lower(text(head%names(k)%first:head%names(k)%last)))
+                call self%message%values%push(text(head%values(k)%first:head%values(k)%last))
+            end do
+        end associate
+        self%message%status = head%status
+        self%message%is_last = .not. head%stays
+        self%wants_continue = head%wants_continue
+        self%first = self%first + n
+        if (self%step == REFUSED) return
+        call begin_body(self, head)
+    end subroutine take_head
+
+    subroutine begin_body(self, head)
+        type(http_parser_t), intent(inout) :: self
+        type(http_head_t), intent(in) :: head
+
+        call body_begin(self%body, head, self%answers, self%without_body)
+        if (self%body%rest > self%most_body) then
+            call refuse(self, 413)
+        else if (self%answers .and. .not. head%has_size .and. .not. head%is_chunked .and. &
+            .not. self%without_body .and. has_body(head%status)) then
+            self%message%is_last = .true.       ! it ends with the connection
+        else if (self%body%rest > 0) then
+            call make_room(self%message%body, 0_int64, self%body%rest)
+        end if
+    end subroutine begin_body
+
+    subroutine take_body(self, is_closed, state)
+        type(http_parser_t), intent(inout) :: self
+        logical, intent(in) :: is_closed
+        integer, intent(out) :: state
+        integer(int64) :: from, to, n
+        integer :: part
+
+        do
+            call body_next(self%body, self%buffer, self%first, self%last, part, from, to, is_closed)
+            if (part == BODY_WRONG) call refuse(self, 400)
+            n = to - from + 1
+            if (part == BODY_PIECE .and. self%n_body + n > self%most_body) call refuse(self, 413)
+            if (self%body%rest > self%most_body - self%n_body - n) call refuse(self, 413)
+            state = PARSER_REFUSES
+            if (self%step == REFUSED) return
+            state = PARSER_NEEDS_MORE
+            if (part == BODY_NEEDS_MORE) return
+            if (part == BODY_DONE) exit
+            call make_room(self%message%body, self%n_body, self%n_body + n)
+            self%message%body(self%n_body + 1:self%n_body + n) = self%buffer(from:to)
+            self%n_body = self%n_body + n
+        end do
+        state = PARSER_HAS_MESSAGE
+        if (self%n_body < len(self%message%body, int64)) self%message%body = self%message%body(:self%n_body)
+    end subroutine take_body
 
     subroutine parser_finish(self, message, state)
         !! The other side has closed the connection. An answer without a size
@@ -286,16 +298,10 @@ contains
         type(http_message_t), intent(out) :: message
         integer, intent(out) :: state
 
-        call self%next(message, state)
-        if (state /= PARSER_NEEDS_MORE) return
-        if (self%step == UNTIL_END) then
-            self%message%body = self%message%body(:self%n_body)
-            call give(self, message)
-            state = PARSER_HAS_MESSAGE
-        else if (self%step /= AT_HEAD .or. self%first <= self%last) then
-            call refuse(self, 400)
-            state = PARSER_REFUSES
-        end if
+        call advance(self, message, state, .true.)
+        if (state /= PARSER_NEEDS_MORE .or. self%first > self%last) return
+        call refuse(self, 400)
+        state = PARSER_REFUSES
     end subroutine parser_finish
 
     subroutine parser_take(self, status, text)
@@ -348,54 +354,6 @@ contains
         self%status = status
     end subroutine refuse
 
-    integer(int64) function head_length(self)
-        !! With the empty line at its end, 0 if that has not arrived.
-        type(http_parser_t), intent(inout) :: self
-        integer(int64) :: from
-
-        head_length = 0
-        if (.not. allocated(self%buffer)) return
-        do while (self%last - self%first >= 1 .and. self%searched == 0)
-            ! some clients send an empty line after a body
-            if (self%buffer(self%first:self%first + 1) /= CRLF) exit
-            self%first = self%first + 2
-        end do
-        from = self%first + max(0_int64, self%searched - 3)
-        if (from > self%last) return
-        head_length = index(self%buffer(from:self%last), CRLF//CRLF, kind=int64)
-        if (head_length > 0) then
-            head_length = from - self%first + head_length + 3
-        else
-            self%searched = self%last - self%first + 1
-        end if
-    end function head_length
-
-    integer(int64) function line_length(self)
-        !! Without its end, -1 if that has not arrived. A line that is too long
-        !! is refused.
-        type(http_parser_t), intent(inout) :: self
-
-        line_length = -1
-        if (self%first > self%last) return
-        line_length = index(self%buffer(self%first:min(self%last, self%first + 8191)), CRLF, kind=int64) - 1
-        if (line_length < 0 .and. self%last - self%first >= 8191) then
-            call refuse(self, 400)
-            line_length = 0
-        end if
-    end function line_length
-
-    subroutine move_body(self)
-        type(http_parser_t), intent(inout) :: self
-        integer(int64) :: n
-
-        n = min(self%rest, self%last - self%first + 1)
-        if (n <= 0) return
-        self%message%body(self%n_body + 1:self%n_body + n) = self%buffer(self%first:self%first + n - 1)
-        self%n_body = self%n_body + n
-        self%first = self%first + n
-        self%rest = self%rest - n
-    end subroutine move_body
-
     subroutine make_room(body, used, needed)
         character(len=:), allocatable, intent(inout) :: body
         integer(int64), intent(in) :: used, needed
@@ -407,191 +365,10 @@ contains
         call move_alloc(grown, body)
     end subroutine make_room
 
-    subroutine read_head(self, head)
-        type(http_parser_t), intent(inout) :: self
-        character(len=*), intent(in) :: head
-        integer(int64) :: size
-        integer :: at, n
-        logical :: is_chunked, has_size, is_old, stays
-
-        self%step = AT_HEAD
-        self%message%body = ''
-        n = index(head, CRLF) - 1
-        if (self%answers) then
-            call read_status_line(self, head(:n), is_old)
-        else
-            call read_request_line(self, head(:n), is_old)
-        end if
-        if (self%step == REFUSED) return
-        is_chunked = .false.
-        has_size = .false.
-        stays = .not. is_old
-        size = 0
-        at = n + 3
-        do
-            n = index(head(at:), CRLF) - 1
-            if (n <= 0) exit
-            call read_line(head(at:at + n - 1))
-            if (self%step == REFUSED) return
-            at = at + n + 2
-        end do
-        self%message%is_last = .not. stays
-        if (is_chunked .and. has_size) then
-            ! the two sides could disagree about where the next message begins
-            call refuse(self, 400)
-        else if (self%answers .and. (self%without_body .or. .not. has_body(self%message%status))) then
-            self%rest = 0
-            self%step = AT_BODY
-        else if (is_chunked) then
-            self%step = AT_CHUNK_SIZE
-        else if (size > self%most_body) then
-            call refuse(self, 413)
-        else if (self%answers .and. .not. has_size) then
-            self%message%is_last = .true.
-            self%step = UNTIL_END
-        else
-            self%rest = size
-            deallocate (self%message%body)
-            allocate (character(len=size) :: self%message%body)
-            self%step = AT_BODY
-        end if
-
-    contains
-
-        subroutine read_line(line)
-            character(len=*), intent(in) :: line
-            character(len=:), allocatable :: name, value
-            integer(int64) :: number
-            integer :: colon
-
-            colon = index(line, ':')
-            if (colon < 2) then
-                call refuse(self, 400)
-                return
-            end if
-            if (verify(line(:colon - 1), NAME_LETTERS) > 0 .or. scan(line, achar(0)//achar(10)//achar(13)) > 0) then
-                call refuse(self, 400)
-                return
-            end if
-            name = to_lower(line(:colon - 1))
-            call remove_blanks(line(colon + 1:), value)
-            select case (name)
-            case ('content-length')
-                number = decimal(value)
-                if (number < 0 .or. (has_size .and. number /= size)) then
-                    call refuse(self, 400)
-                    return
-                end if
-                size = number
-                has_size = .true.
-            case ('transfer-encoding')
-                if (to_lower(value) /= 'chunked' .or. is_chunked) then
-                    call refuse(self, 501)
-                    return
-                end if
-                is_chunked = .true.
-            case ('connection')
-                if (index(to_lower(value), 'close') > 0) stays = .false.
-                if (is_old .and. index(to_lower(value), 'keep-alive') > 0) stays = .true.
-            case ('expect')
-                self%wants_continue = to_lower(value) == '100-continue'
-            end select
-            call self%message%names%push(name)
-            call self%message%values%push(value)
-        end subroutine read_line
-    end subroutine read_head
-
-    subroutine read_request_line(self, line, is_old)
-        type(http_parser_t), intent(inout) :: self
-        character(len=*), intent(in) :: line
-        logical, intent(out) :: is_old
-        integer :: first, second
-
-        first = index(line, ' ')
-        second = index(line, ' ', back=.true.)
-        is_old = .false.
-        if (first < 2 .or. second <= first + 1) then
-            call refuse(self, 400)
-            return
-        end if
-        is_old = line(second + 1:) == 'HTTP/1.0'
-        self%message%method = line(:first - 1)
-        self%message%target = line(first + 1:second - 1)
-        if (verify(self%message%method, NAME_LETTERS) > 0 .or. scan(self%message%target, BLANKS//achar(0)//CRLF) > 0) then
-            call refuse(self, 400)
-        else if (.not. is_old .and. line(second + 1:) /= 'HTTP/1.1') then
-            call refuse(self, 505)
-        end if
-    end subroutine read_request_line
-
-    subroutine read_status_line(self, line, is_old)
-        type(http_parser_t), intent(inout) :: self
-        character(len=*), intent(in) :: line
-        logical, intent(out) :: is_old
-        integer(int64) :: status
-
-        is_old = .false.
-        status = -1
-        if (len(line) >= 12) then
-            is_old = line(:9) == 'HTTP/1.0 '
-            if (is_old .or. line(:9) == 'HTTP/1.1 ') status = decimal(line(10:12))
-            if (len(line) > 12) then
-                if (line(13:13) /= ' ') status = -1
-            end if
-        end if
-        if (status < 100) then
-            call refuse(self, 502)
-        else
-            self%message%status = int(status)
-        end if
-    end subroutine read_status_line
-
-    pure subroutine remove_blanks(text, inner)
-        !! Around the text.
-        character(len=*), intent(in) :: text
-        character(len=:), allocatable, intent(out) :: inner
-        integer :: first
-
-        first = verify(text, BLANKS)
-        inner = ''
-        if (first > 0) inner = text(first:verify(text, BLANKS, back=.true.))
-    end subroutine remove_blanks
-
-    pure integer(int64) function decimal(text)
-        !! -1 for anything but digits, and for more than 18 of them.
-        character(len=*), intent(in) :: text
-        integer :: i
-
-        decimal = -1
-        if (len(text) < 1 .or. len(text) > 18 .or. verify(text, DIGITS) > 0) return
-        decimal = 0
-        do i = 1, len(text)
-            decimal = 10*decimal + index(DIGITS, text(i:i)) - 1
-        end do
-    end function decimal
-
-    pure integer(int64) function chunk_size(line)
-        !! Of a line with a hexadecimal number, before an extension.
-        character(len=*), intent(in) :: line
-        integer :: i, n, digit
-
-        chunk_size = -1
-        n = scan(line, ';'//BLANKS) - 1
-        if (n < 0) n = len(line)
-        if (n < 1 .or. n > 15) return
-        do i = 1, n
-            digit = index('0123456789abcdef', to_lower(line(i:i))) - 1
-            if (digit < 0) then
-                chunk_size = -1
-                return
-            end if
-            chunk_size = 16*max(chunk_size, 0_int64) + digit
-        end do
-    end function chunk_size
-
     pure function status_phrase(status) result(phrase)
+        !! With blanks behind it, so that threads can call it.
         integer, intent(in) :: status
-        character(len=:), allocatable :: phrase
+        character(len=31) :: phrase
 
         select case (status)
         case (100); phrase = 'Continue'
@@ -601,16 +378,20 @@ contains
         case (204); phrase = 'No Content'
         case (206); phrase = 'Partial Content'
         case (302); phrase = 'Found'
+        case (303); phrase = 'See Other'
         case (304); phrase = 'Not Modified'
         case (400); phrase = 'Bad Request'
         case (401); phrase = 'Unauthorized'
         case (403); phrase = 'Forbidden'
         case (404); phrase = 'Not Found'
         case (405); phrase = 'Method Not Allowed'
+        case (408); phrase = 'Request Timeout'
         case (413); phrase = 'Content Too Large'
         case (409); phrase = 'Conflict'
         case (415); phrase = 'Unsupported Media Type'
         case (416); phrase = 'Range Not Satisfiable'
+        case (422); phrase = 'Unprocessable Content'
+        case (429); phrase = 'Too Many Requests'
         case (431); phrase = 'Request Header Fields Too Large'
         case (500); phrase = 'Internal Server Error'
         case (501); phrase = 'Not Implemented'

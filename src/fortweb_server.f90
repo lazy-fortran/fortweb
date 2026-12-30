@@ -354,7 +354,7 @@ contains
                     call drop(server, place)
                 else if (guest%parser%wants_continue) then
                     guest%parser%wants_continue = .false.
-                    call send(server, place, 'HTTP/1.1 100 '//status_phrase(100)// &
+                    call send(server, place, 'HTTP/1.1 100 '//trim(status_phrase(100))// &
                         repeat(achar(13)//achar(10), 2), now)
                 end if
             end select

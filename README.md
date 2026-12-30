@@ -6,6 +6,8 @@ interface of [fortstd](https://github.com/lazy-fortran/fortstd), without C.
 | Module | Contents |
 | --- | --- |
 | `fortweb_client` | Requests over one connection that stays open, each with a time limit |
+| `fortweb_hub` | Server on several cores for thousands of connections, with streams, events and compressed answers |
+| `fortweb_cover` | The place for encryption between the hub and the network |
 | `fortweb_server` | Server that waits for all connections at once in one thread, with event streams |
 | `fortweb_files` | Answers from files below a folder, with content types and SHA-256 validators |
 | `fortweb_events` | Server-sent events, written and read |
@@ -29,7 +31,39 @@ call web_ask('http://127.0.0.1:8080/items', request, answer, status)
 if (status%ok()) print *, answer%status, answer%body
 ```
 
-A server:
+A server on several cores:
+
+```fortran
+type(web_hub_t) :: hub
+
+call hub_open(hub, answer, status, port=8080)
+...
+call hub_tell(hub, 'news', '{"pages":17}')      ! to all who follow this channel
+call hub_close(hub)
+
+subroutine answer(exchange)                     ! in a module, called by several threads
+    type(exchange_t), intent(inout) :: exchange
+
+    select case (exchange%path)
+    case ('/')
+        call exchange%reply(200, 'text/html; charset=utf-8', page)
+    case ('/search')
+        exchange%later => search                ! it takes longer, so a worker calls it
+    case ('/events')
+        exchange%channel = 'news'               ! the answer goes on with server-sent events
+    case default
+        call exchange%reply(404, 'text/plain', 'not found')
+    end select
+end subroutine answer
+```
+
+`exchange%query`, `exchange%header`, `form_value` and `exchange%body` have the
+request. `exchange%set` adds a header line. A body of any size goes through an
+extension of `web_flow_t`, in both directions. `web_limits_t` has the limits for
+time, size and number, and `hub_numbers` counts requests and their delays.
+Programs need `-frecursive`.
+
+A server in one thread:
 
 ```fortran
 type(web_server_t) :: server
@@ -52,9 +86,11 @@ answered later than the next one.
 
 ## Limits
 
-- Nothing is encrypted. A reverse proxy in front of the server does that.
-- A long calculation between two calls of `web_wait` holds up all connections,
-  and a runtime error ends the server. Let the system start it again.
+- Nothing is encrypted. A reverse proxy in front of the server does that until
+  a library extends `web_cover_t`.
+- A long calculation between two calls of `web_wait` holds up all connections of
+  `fortweb_server`, one in `answer` those of its loop. In both servers
+  a runtime error ends the server. Let the system start it again.
 - Several threads can each use a client of their own. They must not call the
   functions that return text of any length, such as `answer%header` or `str`:
   gfortran keeps the length of such a result in one place for all threads.
