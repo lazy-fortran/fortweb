@@ -218,10 +218,10 @@ contains
         message%method = 'POST'
         message%target = '/claim'
         message%body = 'abc'
-        call message%set('Fx-Number', '1')
+        call message%set('Fortsched-Number', '1')
         call message%set('X', 'a'//NL//'Evil: b')
         call request_text(message, 'here:80', text)
-        call test_assert_equal_str(suite, 'POST /claim HTTP/1.1'//NL//'Host: here:80'//NL//'Fx-Number: 1'//NL// &
+        call test_assert_equal_str(suite, 'POST /claim HTTP/1.1'//NL//'Host: here:80'//NL//'Fortsched-Number: 1'//NL// &
             'X: a'//NL//'Content-Length: 3'//NL//NL//'abc', text, 'a request')
         message = empty
         message%status = 200
