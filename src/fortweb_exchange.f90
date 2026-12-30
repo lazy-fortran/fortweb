@@ -44,6 +44,7 @@ module fortweb_exchange
         integer(int64) :: most_body = 1048576       ! bytes, more is refused
         procedure(exchange_work), pointer, nopass :: later => null()    ! finishes the answer in a worker
         logical :: in_worker = .false.              ! `flow` too, since it may have to wait
+        logical :: is_bulk = .false.                ! nobody looks at how long it takes, so no delay is counted
         type(c_ptr) :: context = c_null_ptr         ! of the hub
         ! for the hub
         integer(int64) :: guest = 0

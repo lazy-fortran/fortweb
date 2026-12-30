@@ -61,6 +61,9 @@ contains
         case ('/')
             call exchange%query('name', value)
             call exchange%reply(200, 'text/plain; charset=utf-8', 'hello '//value)
+        case ('/bulk')
+            exchange%is_bulk = .true.
+            call exchange%reply(200, 'text/plain', 'much')
         case ('/words')
             call exchange%reply(200, 'text/html', repeat('<p>some words that come again</p>'//new_line('a'), 1000))
         case ('/echo')
