@@ -7,6 +7,7 @@ interface of [fortstd](https://github.com/lazy-fortran/fortstd), without C.
 | --- | --- |
 | `fortweb_client` | Requests over one connection that stays open, each with a time limit |
 | `fortweb_hub` | Server on several cores for thousands of connections, with streams, events and compressed answers |
+| `fortweb_static` | Pages from memory and files of any size from the disk, also in parts (`Range`) |
 | `fortweb_cover` | The place for encryption between the hub and the network |
 | `fortweb_server` | Server that waits for all connections at once in one thread, with event streams |
 | `fortweb_files` | Answers from files below a folder, with content types and SHA-256 validators |
@@ -61,7 +62,8 @@ end subroutine answer
 request. `exchange%set` adds a header line. A body of any size goes through an
 extension of `web_flow_t`, in both directions. `web_limits_t` has the limits for
 time, size and number, and `hub_numbers` counts requests and their delays.
-Programs need `-frecursive`.
+`assets_load` and `assets_reply`
+answer from memory, `file_reply` from the disk. Programs need `-frecursive`.
 
 A server in one thread:
 
