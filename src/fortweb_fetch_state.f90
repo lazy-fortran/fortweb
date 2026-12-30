@@ -58,7 +58,7 @@ module fortweb_fetch_state
         logical :: is_whole = .false.                       ! nothing of the body is missing
         character(len=:), allocatable :: address            ! that the answer came from
         class(web_flow_t), allocatable :: flow              ! of the request
-        ! nanoseconds since the start
+        ! nanoseconds since the start, 0 for what did not happen
         integer(int64) :: time_connected = 0, time_answered = 0, time_ended = 0
     contains
         procedure :: header => answer_header

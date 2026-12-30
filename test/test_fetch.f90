@@ -97,6 +97,7 @@ contains
             call answer%header('X-Answer', value)
             call test_assert(suite, answer%status%ok() .and. answer%code == 204 .and. answer%tag == k .and. &
                 value == 'why' .and. answer%is_whole, 'header lines')
+            call test_assert(suite, answer%time_connected > 0, 'connected, also over the same connection')
         end do
         post%method = 'POST'
         post%body = repeat('0123456789', 90000)
@@ -251,6 +252,7 @@ contains
         else
             call fetch(request, answer)
             call test_assert(suite, .not. answer%status%ok(), method//' may have done something, so not again')
+            call test_assert(suite, answer%time_connected > 0, 'it was connected')
         end if
     end subroutine stale_connection
 
@@ -277,6 +279,7 @@ contains
         call url_of(port, '/', request%url)
         call fetch(request, answer)
         call test_assert(suite, .not. answer%status%ok() .and. answer%code == 0, 'nobody listens')
+        call test_assert(suite, answer%time_connected == 0, 'never connected')
 
     contains
 
