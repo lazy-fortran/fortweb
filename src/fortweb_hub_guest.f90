@@ -252,7 +252,7 @@ contains
         guest => loop%guests(place)
         stays = .false.
         if (associated(guest%exchange)) then
-            call count_delay(loop%numbers, time_steady() - guest%asked_at)
+            if (.not. guest%exchange%is_bulk) call count_delay(loop%numbers, time_steady() - guest%asked_at)
             stays = guest%exchange%stays
             if (allocated(guest%exchange%channel)) call move_alloc(guest%exchange%channel, guest%channel)
             call exchange_free(guest%exchange)

@@ -5,6 +5,7 @@ module fetch_cases
     use, intrinsic :: iso_fortran_env, only: int64
     use fortstd_network
     use fortstd_status, only: status_t, STD_ERR_BUSY, STD_ERR_DENIED, STD_ERR_FORMAT, STD_ERR_IO, STD_ERR_UNSUPPORTED
+    use fortstd_system, only: time_sleep
     use fortstd_test, only: test_assert, test_suite_exit, test_suite_init, test_suite_summary, test_suite_t
     use fortweb_exchange, only: web_flow_t
     use fortweb_fetch
@@ -80,6 +81,25 @@ contains
         call test_assert(suite, found, 'an answer came')
         if (.not. allocated(answer%body)) answer%body = ''
     end subroutine fetch
+
+    subroutine delays()
+        !! An answer to a bulk request is no delay, all others are one.
+        type(fetch_request_t) :: request
+        type(fetch_answer_t) :: answer
+        type(web_numbers_t) :: before, after
+        character(len=5), parameter :: PATHS(4) = [character(len=5) :: '/bulk', '/', '/bulk', '/bulk']
+        integer :: k
+
+        call hub_numbers(hub, before)
+        do k = 1, size(PATHS)
+            call url_of(hub%port, trim(PATHS(k)), request%url)
+            call fetch(request, answer)
+        end do
+        call time_sleep(SECOND/5)               ! the hub counts after the answer has left
+        call hub_numbers(hub, after)
+        call test_assert(suite, after%requests - before%requests == 4, 'four requests')
+        call test_assert(suite, sum(after%delays - before%delays) == 1, 'one of them with a delay')
+    end subroutine delays
 
     subroutine simple()
         type(fetch_request_t) :: request, post, other
@@ -375,6 +395,7 @@ program test_fetch
     call network_listen(listener, 0, status)
     call fetch_open(fetcher, status, allows=not_this, lookups=2)
     call simple()
+    call delays()
     call into_a_flow()
     call many()
     call wrong_servers()
