@@ -90,12 +90,17 @@ contains
         character(len=5), parameter :: PATHS(4) = [character(len=5) :: '/bulk', '/', '/bulk', '/bulk']
         integer :: k
 
-        call hub_numbers(hub, before)
+        do                                      ! the hub counts after the answer has left
+            call hub_numbers(hub, before)
+            call time_sleep(SECOND/2)
+            call hub_numbers(hub, after)
+            if (after%requests == before%requests) exit
+        end do
         do k = 1, size(PATHS)
             call url_of(hub%port, trim(PATHS(k)), request%url)
             call fetch(request, answer)
         end do
-        do k = 1, 100                           ! the hub counts after the answer has left
+        do k = 1, 100
             call hub_numbers(hub, after)
             if (after%requests - before%requests >= 4) exit
             call time_sleep(SECOND/10)
