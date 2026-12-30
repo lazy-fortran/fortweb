@@ -27,7 +27,7 @@ module hub_site
         !! No encryption, but a cover like one: a greeting first, then records
         !! with their length, which can arrive in any pieces.
         character(len=:), allocatable :: waiting
-        logical :: has_greeted = .false.
+        logical :: is_client = .false., has_greeted = .false.
     contains
         procedure :: open => mask_open
         procedure :: seal => mask_seal
@@ -171,8 +171,9 @@ contains
         type(c_ptr), intent(in) :: context
         type(mask_t) :: fresh
 
-        associate (unused => host, unused_too => context); end associate
+        associate (unused => context); end associate
         fresh%waiting = ''
+        fresh%is_client = len(host) > 0
         cover = fresh
     end subroutine new_mask
 
@@ -196,7 +197,14 @@ contains
         integer :: n, code
 
         self%waiting = self%waiting//arrived
-        if (.not. self%is_ready) then
+        if (self%is_client .and. .not. self%is_ready) then
+            if (.not. self%has_greeted) reply = reply//'HELLO'
+            self%has_greeted = .true.
+            if (len(self%waiting) < 7) return
+            if (self%waiting(:7) /= 'WELCOME') status%code = 1
+            self%waiting = self%waiting(8:)
+            self%is_ready = .true.
+        else if (.not. self%is_ready) then
             if (len(self%waiting) < 5) return
             if (self%waiting(:5) /= 'HELLO') status%code = 1
             self%waiting = self%waiting(6:)
