@@ -2,8 +2,10 @@ program test_server
     !! A server in a program of its own, asked by the client and by hand-made
     !! requests that arrive in pieces, together, broken or never whole.
     use, intrinsic :: iso_fortran_env, only: int64
-    use fortstd_network, only: connection_t, network_close, network_connect, network_finish, &
-        network_receive, network_send
+    use, intrinsic :: iso_c_binding, only: c_loc, c_ptr, c_f_pointer
+    use fortstd_network, only: connection_t, listener_t, network_accept, network_close, network_connect, network_finish, &
+        network_listen, network_receive, network_send
+    use fortstd_parallel, only: background_t, background_start, background_wait
     use fortstd_program, only: job_t, program_arguments, program_close, program_start, program_t
     use fortstd_status, only: status_t, STD_ERR_BUSY, STD_ERR_UNSUPPORTED
     use fortstd_string, only: str, string_list_t
@@ -40,6 +42,7 @@ program test_server
     call many()
     call events()
     call failures()
+    call idle_lines()
     call program_close(run, status)
     call folder_remove_tree(root, status)
     call test_suite_summary(suite)
@@ -370,5 +373,67 @@ contains
         call client_ask(client, request, answer, status, 5*SECOND)
         call check(.not. status%ok() .and. time_steady() - start < 2*SECOND, 'a computer that is switched off')
     end subroutine failures
+
+    subroutine idle_lines()
+        !! A line on which nothing moves, and a slow one that does.
+        type(listener_t), target :: listener
+        type(http_message_t) :: request, answer
+        type(web_client_t) :: client
+        type(background_t) :: other
+        integer(int64) :: start
+
+        call network_listen(listener, 0, status)
+        call check(status%ok(), 'a place to listen')
+        call client_open(client, '127.0.0.1', listener%port)
+        client%idle_limit = SECOND
+        request%method = 'PUT'
+        request%target = '/'
+        request%body = repeat('x', 16777216)
+        start = time_steady()
+        call client_ask(client, request, answer, status, 60*SECOND)      ! nobody reads
+        call check(status%code == STD_ERR_BUSY .and. time_steady() - start >= SECOND .and. &
+            time_steady() - start < 5*SECOND, 'a server that takes no more')
+        call network_close(listener, status)
+
+        call network_listen(listener, 0, status)
+        call background_start(other, drip, c_loc(listener))
+        call client_open(client, '127.0.0.1', listener%port)
+        client%idle_limit = SECOND
+        request%method = 'GET'
+        deallocate (request%body)
+        start = time_steady()
+        call client_ask(client, request, answer, status, 60*SECOND)
+        call check(status%ok() .and. time_steady() - start > 2*SECOND, 'a slow answer')
+        if (status%ok()) call check(answer%body == repeat('y', 10), 'the body of a slow answer')
+        start = time_steady()
+        call client_ask(client, request, answer, status, 60*SECOND)
+        call check(status%code == STD_ERR_BUSY .and. time_steady() - start < 5*SECOND, 'an answer that stops')
+        call background_wait(other)
+        call network_close(listener, status)
+    end subroutine idle_lines
+
+    subroutine drip(context)
+        !! Ten bytes in more than two seconds, and to the next request only half
+        !! of the answer, until the client goes.
+        type(c_ptr), intent(in) :: context
+        type(listener_t), pointer :: listener
+        type(connection_t) :: guest
+        type(status_t) :: status
+        character(len=:), allocatable :: text
+        integer :: i
+
+        call c_f_pointer(context, listener)
+        call network_accept(guest, listener, status, 10*SECOND)
+        call network_receive(guest, text, status, 10*SECOND)
+        call network_send(guest, 'HTTP/1.1 200 OK'//NL//'Content-Length: 10'//NL//NL, status)
+        do i = 1, 10
+            call time_sleep(250*MILLISECOND)
+            call network_send(guest, 'y', status)
+        end do
+        call network_receive(guest, text, status, 10*SECOND)
+        call network_send(guest, 'HTTP/1.1 200 OK'//NL//'Content-Length: 10'//NL//NL//'yyyyy', status)
+        call network_receive(guest, text, status, 20*SECOND)
+        call network_close(guest, status)
+    end subroutine drip
 
 end program test_server

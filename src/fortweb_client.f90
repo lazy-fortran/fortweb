@@ -20,11 +20,13 @@ module fortweb_client
     public :: client_open, client_ask, client_close, web_ask
 
     integer(int64), parameter :: USUAL_LIMIT = 30000000000_int64    ! nanoseconds
+    integer, parameter :: PIECE = 65536                 ! bytes that are sent before the time is looked at again
 
     type, public :: web_client_t
         logical :: is_open = .false.                    ! connected, by the request before
         integer(int64) :: most_body = 1073741824_int64  ! bytes of an answer, more is an error
         integer(int64) :: connect_limit = huge(0_int64) ! nanoseconds to connect, within the limit of the request
+        integer(int64) :: idle_limit = huge(0_int64)/2  ! nanoseconds in which 64 KiB are sent or something arrives
         character(len=:), allocatable, private :: host
         integer, private :: port = 0
         type(connection_t), private :: connection
@@ -32,6 +34,7 @@ module fortweb_client
         procedure(new_cover), pointer, nopass, private :: new => null()
         type(c_ptr), private :: context = c_null_ptr
         class(web_cover_t), allocatable, private :: cover
+        integer(int64), private :: sending = 0          ! nanoseconds that the present request took
     end type web_client_t
 
 contains
@@ -97,7 +100,11 @@ contains
         !! Takes at most `limit` nanoseconds, by default 30 seconds, except for
         !! the search for the name of the server. Connects if necessary. A
         !! server closes a connection that rests, and then the first request
-        !! after a rest fails: repeat it if it may arrive twice.
+        !! after a rest fails: repeat it if it may arrive twice. A line on which
+        !! nothing moves ends the request after `client%idle_limit`, with the
+        !! code STD_ERR_BUSY like the limit. The end of a long request may still
+        !! be on its way when all is sent, so the answer may begin later, by as
+        !! much time as sending took.
         type(web_client_t), intent(inout) :: client
         type(http_message_t), intent(in) :: request
         type(http_message_t), intent(out) :: answer
@@ -105,6 +112,7 @@ contains
         integer(int64), intent(in), optional :: limit
         integer(int64) :: deadline
 
+        client%sending = 0
         deadline = time_steady() + USUAL_LIMIT
         if (present(limit)) deadline = time_steady() + limit
         call exchange()
@@ -114,6 +122,7 @@ contains
 
         subroutine exchange()
             character(len=:), allocatable :: text, host
+            integer(int64) :: before
             integer :: state
 
             if (.not. client%is_open) then
@@ -126,8 +135,10 @@ contains
             call request_text(request, host, text)
             client%parser%without_body = .false.
             if (allocated(request%method)) client%parser%without_body = request%method == 'HEAD'
+            before = time_steady()
             call send(client, text, status, deadline)
             if (.not. status%ok()) return
+            client%sending = time_steady() - before
             do
                 call client%parser%next(answer, state)
                 if (state /= PARSER_NEEDS_MORE) exit
@@ -165,6 +176,30 @@ contains
 
         rest = max(0_int64, deadline - time_steady())
     end function rest
+
+    subroutine send_pieces(client, text, status, deadline)
+        type(web_client_t), intent(in) :: client
+        character(len=*), intent(in) :: text
+        type(status_t), intent(out) :: status
+        integer(int64), intent(in) :: deadline
+        integer(int64) :: first
+
+        do first = 1, len(text, int64), PIECE
+            call network_send(client%connection, text(first:min(len(text, int64), first + PIECE - 1)), status, &
+                min(client%idle_limit, rest(deadline)))
+            if (.not. status%ok()) return
+        end do
+    end subroutine send_pieces
+
+    subroutine receive_some(client, text, status, deadline)
+        type(web_client_t), intent(inout) :: client
+        character(len=:), allocatable, intent(out) :: text
+        type(status_t), intent(out) :: status
+        integer(int64), intent(in) :: deadline
+
+        call network_receive(client%connection, text, status, min(client%idle_limit + client%sending, rest(deadline)))
+        client%sending = 0
+    end subroutine receive_some
 
     subroutine connect(client, status, deadline)
         type(web_client_t), intent(inout) :: client
@@ -208,7 +243,7 @@ contains
         plain = ''
         reply = ''
         call client%cover%open(arrived, plain, reply, status)
-        if (len(reply) > 0) call network_send(client%connection, reply, sent, rest(deadline))
+        if (len(reply) > 0) call send_pieces(client, reply, sent, deadline)
         if (status%ok()) status = sent
     end subroutine uncover
 
@@ -220,12 +255,12 @@ contains
         character(len=:), allocatable :: sealed
 
         if (.not. allocated(client%cover)) then
-            call network_send(client%connection, text, status, rest(deadline))
+            call send_pieces(client, text, status, deadline)
             return
         end if
         sealed = ''
         call client%cover%seal(text, sealed, status)
-        if (status%ok()) call network_send(client%connection, sealed, status, rest(deadline))
+        if (status%ok()) call send_pieces(client, sealed, status, deadline)
     end subroutine send
 
     subroutine receive(client, text, status, deadline)
@@ -240,12 +275,12 @@ contains
 
         text = ''
         if (.not. allocated(client%cover)) then
-            call network_receive(client%connection, text, status, rest(deadline))
+            call receive_some(client, text, status, deadline)
             return
         end if
         was_ready = client%cover%is_ready
         do while (len(text) == 0 .and. .not. client%cover%has_finished)
-            call network_receive(client%connection, arrived, status, rest(deadline))
+            call receive_some(client, arrived, status, deadline)
             if (status%ok() .and. len(arrived) == 0) &
                 status = status_fail(STD_ERR_IO, client%host//' ended the connection without notice')
             if (status%ok()) call uncover(client, arrived, text, status, deadline)

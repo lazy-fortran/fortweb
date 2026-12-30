@@ -6,7 +6,7 @@ interface of [fortstd](https://github.com/lazy-fortran/fortstd), without C.
 | Module | Contents |
 | --- | --- |
 | `fortweb_fetch` | Thousands of requests at once in one thread, on connections that stay open |
-| `fortweb_client` | Requests with http and https over one connection that stays open, each with a time limit |
+| `fortweb_client` | Requests with http and https over one connection that stays open, each with a time limit and one for a line on which nothing moves |
 | `fortweb_hub` | Server on several cores for thousands of connections, with streams, events and compressed answers |
 | `fortweb_static` | Pages from memory and files of any size from the disk, also in parts (`Range`) |
 | `fortweb_cover` | The place for encryption between a client or the hub and the network |
