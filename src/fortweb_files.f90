@@ -8,7 +8,7 @@ module fortweb_files
     implicit none
     private
 
-    public :: content_type, file_answer, file_of_path
+    public :: content_type, file_answer, file_of_path, kind_of_file
 
 contains
 
@@ -71,8 +71,17 @@ contains
     end subroutine file_of_path
 
     pure function content_type(path) result(kind)
+        !! Not for several threads, which call `kind_of_file`.
         character(len=*), intent(in) :: path
         character(len=:), allocatable :: kind
+
+        call kind_of_file(path, kind)
+    end function content_type
+
+    pure subroutine kind_of_file(path, kind)
+        !! The Content-Type by the ending of the name.
+        character(len=*), intent(in) :: path
+        character(len=:), allocatable, intent(out) :: kind
         integer :: dot
 
         kind = 'application/octet-stream'
@@ -94,6 +103,6 @@ contains
         case ('mp4'); kind = 'video/mp4'
         case ('woff2'); kind = 'font/woff2'
         end select
-    end function content_type
+    end subroutine kind_of_file
 
 end module fortweb_files
