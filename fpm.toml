@@ -21,8 +21,8 @@ implicit-external = false
 source-form = "free"
 
 [dependencies]
-fortstd = { git = "https://github.com/lazy-fortran/fortstd.git", rev = "ebe02fcfca0480b70edd64e4e1cfb676d4735f66" }
-fortcrypt = { git = "https://github.com/lazy-fortran/fortcrypt.git", rev = "42ef71795ee886bc6ed6fc9f46f31f63d1536266" }
+fortstd = { git = "https://github.com/lazy-fortran/fortstd.git", rev = "6ecef9d0ccc33817b6fc8398061ef749d118e2e1" }
+fortcrypt = { git = "https://github.com/lazy-fortran/fortcrypt.git", rev = "69023b93c66e9401338cc15da01ed0918e8f4052" }
 fortzip = { git = "https://github.com/lazy-fortran/fortzip.git", rev = "cf269336896bcb33afbd03cdedda32fda4756c34" }
 
 [[example]]

@@ -7,7 +7,7 @@ if(NOT TARGET fortstd::fortstd)
     include(FetchContent)
     FetchContent_Declare(fortstd
         GIT_REPOSITORY https://github.com/lazy-fortran/fortstd.git
-        GIT_TAG ebe02fcfca0480b70edd64e4e1cfb676d4735f66
+        GIT_TAG 6ecef9d0ccc33817b6fc8398061ef749d118e2e1
     )
     FetchContent_MakeAvailable(fortstd)
 endif()
@@ -16,7 +16,7 @@ if(NOT TARGET fortcrypt::fortcrypt)
     include(FetchContent)
     FetchContent_Declare(fortcrypt
         GIT_REPOSITORY https://github.com/lazy-fortran/fortcrypt.git
-        GIT_TAG 42ef71795ee886bc6ed6fc9f46f31f63d1536266
+        GIT_TAG 69023b93c66e9401338cc15da01ed0918e8f4052
     )
     FetchContent_MakeAvailable(fortcrypt)
 endif()
