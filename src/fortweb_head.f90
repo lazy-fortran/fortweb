@@ -30,6 +30,7 @@ module fortweb_head
         type(span_t) :: names(MOST_LINES), values(MOST_LINES)
         integer(int64) :: size = 0          ! of the body
         logical :: has_size = .false., is_chunked = .false.
+        logical :: is_old = .false.         ! HTTP/1.0, which has no chunks
         logical :: stays = .false.          ! the connection goes on after the message
         logical :: wants_continue = .false. ! the client waits for "100 Continue"
     end type http_head_t
@@ -57,21 +58,20 @@ contains
         logical, intent(in) :: answers
         type(http_head_t), intent(out) :: head
         integer :: at, n
-        logical :: is_old
 
         n = index(text, CRLF) - 1
         if (answers) then
-            call read_status_line(text(:n), head, is_old)
+            call read_status_line(text(:n), head)
         else
-            call read_request_line(text(:n), head, is_old)
+            call read_request_line(text(:n), head)
         end if
         if (head%refusal /= 0) return
-        head%stays = .not. is_old
+        head%stays = .not. head%is_old
         at = n + 3
         do
             n = index(text(at:), CRLF) - 1
             if (n <= 0) exit
-            call read_line(text, at, at + n - 1, is_old, head)
+            call read_line(text, at, at + n - 1, head)
             if (head%refusal /= 0) return
             at = at + n + 2
         end do
@@ -79,10 +79,9 @@ contains
         if (head%is_chunked .and. head%has_size) head%refusal = 400
     end subroutine head_parse
 
-    pure subroutine read_line(text, first, last, is_old, head)
+    pure subroutine read_line(text, first, last, head)
         character(len=*), intent(in) :: text
         integer, intent(in) :: first, last
-        logical, intent(in) :: is_old
         type(http_head_t), intent(inout) :: head
         integer :: colon, k
         type(span_t) :: value
@@ -106,12 +105,11 @@ contains
         head%n = head%n + 1
         head%names(head%n) = span_t(first, first + colon - 2)
         head%values(head%n) = value
-        call read_meaning(text(first:first + colon - 2), text(value%first:value%last), is_old, head)
+        call read_meaning(text(first:first + colon - 2), text(value%first:value%last), head)
     end subroutine read_line
 
-    pure subroutine read_meaning(name, value, is_old, head)
+    pure subroutine read_meaning(name, value, head)
         character(len=*), intent(in) :: name, value
-        logical, intent(in) :: is_old
         type(http_head_t), intent(inout) :: head
         integer(int64) :: number
 
@@ -125,24 +123,22 @@ contains
         case (17)
             if (.not. same_word(name, 'transfer-encoding')) return
             if (.not. same_word(value, 'chunked') .or. head%is_chunked) head%refusal = 501
-            if (is_old) head%refusal = 400
+            if (head%is_old) head%refusal = 400
             head%is_chunked = .true.
         case (10)
             if (.not. same_word(name, 'connection')) return
             if (list_has(value, 'close')) head%stays = .false.
-            if (is_old .and. list_has(value, 'keep-alive')) head%stays = .true.
+            if (head%is_old .and. list_has(value, 'keep-alive')) head%stays = .true.
         case (6)
             if (same_word(name, 'expect')) head%wants_continue = same_word(value, '100-continue')
         end select
     end subroutine read_meaning
 
-    pure subroutine read_request_line(line, head, is_old)
+    pure subroutine read_request_line(line, head)
         character(len=*), intent(in) :: line
         type(http_head_t), intent(inout) :: head
-        logical, intent(out) :: is_old
         integer :: first, second
 
-        is_old = .false.
         head%refusal = 400
         first = index(line, ' ')
         second = index(line, ' ', back=.true.)
@@ -151,22 +147,20 @@ contains
         head%target = span_t(first + 1, second - 1)
         if (verify(line(:first - 1), NAME_LETTERS) > 0) return
         if (scan(line(first + 1:second - 1), BLANKS//achar(0)//CRLF) > 0) return
-        is_old = line(second + 1:) == 'HTTP/1.0'
+        head%is_old = line(second + 1:) == 'HTTP/1.0'
         head%refusal = 0
-        if (.not. is_old .and. line(second + 1:) /= 'HTTP/1.1') head%refusal = 505
+        if (.not. head%is_old .and. line(second + 1:) /= 'HTTP/1.1') head%refusal = 505
     end subroutine read_request_line
 
-    pure subroutine read_status_line(line, head, is_old)
+    pure subroutine read_status_line(line, head)
         character(len=*), intent(in) :: line
         type(http_head_t), intent(inout) :: head
-        logical, intent(out) :: is_old
         integer(int64) :: status
 
-        is_old = .false.
         status = -1
         if (len(line) >= 12) then
-            is_old = line(:9) == 'HTTP/1.0 '
-            if (is_old .or. line(:9) == 'HTTP/1.1 ') status = decimal(line(10:12))
+            head%is_old = line(:9) == 'HTTP/1.0 '
+            if (head%is_old .or. line(:9) == 'HTTP/1.1 ') status = decimal(line(10:12))
             if (len(line) > 12) then
                 if (line(13:13) /= ' ') status = -1
             end if

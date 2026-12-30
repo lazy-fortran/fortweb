@@ -79,7 +79,7 @@ contains
 
         with_body = .true.
         if (present(without_body)) with_body = .not. without_body
-        text = 'HTTP/1.1 '//str(message%status)//' '//status_phrase(message%status)//CRLF
+        text = 'HTTP/1.1 '//str(message%status)//' '//trim(status_phrase(message%status))//CRLF
         call add_rest(message, with_body, text)
     end subroutine answer_text
 
@@ -366,8 +366,9 @@ contains
     end subroutine make_room
 
     pure function status_phrase(status) result(phrase)
+        !! With blanks behind it, so that threads can call it.
         integer, intent(in) :: status
-        character(len=:), allocatable :: phrase
+        character(len=31) :: phrase
 
         select case (status)
         case (100); phrase = 'Continue'
@@ -377,16 +378,20 @@ contains
         case (204); phrase = 'No Content'
         case (206); phrase = 'Partial Content'
         case (302); phrase = 'Found'
+        case (303); phrase = 'See Other'
         case (304); phrase = 'Not Modified'
         case (400); phrase = 'Bad Request'
         case (401); phrase = 'Unauthorized'
         case (403); phrase = 'Forbidden'
         case (404); phrase = 'Not Found'
         case (405); phrase = 'Method Not Allowed'
+        case (408); phrase = 'Request Timeout'
         case (413); phrase = 'Content Too Large'
         case (409); phrase = 'Conflict'
         case (415); phrase = 'Unsupported Media Type'
         case (416); phrase = 'Range Not Satisfiable'
+        case (422); phrase = 'Unprocessable Content'
+        case (429); phrase = 'Too Many Requests'
         case (431); phrase = 'Request Header Fields Too Large'
         case (500); phrase = 'Internal Server Error'
         case (501); phrase = 'Not Implemented'
