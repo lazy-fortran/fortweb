@@ -95,8 +95,11 @@ contains
             call url_of(hub%port, trim(PATHS(k)), request%url)
             call fetch(request, answer)
         end do
-        call time_sleep(SECOND/5)               ! the hub counts after the answer has left
-        call hub_numbers(hub, after)
+        do k = 1, 100                           ! the hub counts after the answer has left
+            call hub_numbers(hub, after)
+            if (after%requests - before%requests >= 4) exit
+            call time_sleep(SECOND/10)
+        end do
         call test_assert(suite, after%requests - before%requests == 4, 'four requests')
         call test_assert(suite, sum(after%delays - before%delays) == 1, 'one of them with a delay')
     end subroutine delays
