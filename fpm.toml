@@ -23,3 +23,8 @@ source-form = "free"
 fortstd = { git = "https://github.com/lazy-fortran/fortstd.git", rev = "fc88cbc5a3b66dc4f01b0e8830505efe02612afb" }
 fortcrypt = { git = "https://github.com/lazy-fortran/fortcrypt.git", rev = "77084e69022e74524f13c35d0fadf21372898647" }
 fortzip = { git = "https://github.com/lazy-fortran/fortzip.git", rev = "594f94881c50ec40ad56361951911e97b304f6cc" }
+
+[[example]]
+name = "fortweb-load"
+source-dir = "example"
+main = "load.f90"
