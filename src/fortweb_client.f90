@@ -7,7 +7,7 @@ module fortweb_client
     use fortcrypt, only: trust_system, trust_t
     use fortstd_network, only: connection_t, network_close, network_connect, network_connect_local, &
         network_receive, network_send
-    use fortstd_status, only: status_t, status_fail, STD_ERR_IO, STD_ERR_UNSUPPORTED
+    use fortstd_status, only: status_t, status_fail, STD_ERR_BUSY, STD_ERR_IO, STD_ERR_UNSUPPORTED
     use fortstd_system, only: time_steady
     use fortweb_cover, only: new_cover, web_cover_t
     use fortweb_message, only: http_message_t, http_parser_t, request_text, PARSER_HAS_MESSAGE, &
@@ -27,6 +27,7 @@ module fortweb_client
         integer(int64) :: most_body = 1073741824_int64  ! bytes of an answer, more is an error
         integer(int64) :: connect_limit = huge(0_int64) ! nanoseconds to connect, within the limit of the request
         integer(int64) :: idle_limit = huge(0_int64)/2  ! nanoseconds in which 64 KiB are sent or something arrives
+        logical, pointer :: is_over => null() ! another thread sets it to end a request that still sends
         character(len=:), allocatable, private :: host
         integer, private :: port = 0
         type(connection_t), private :: connection
@@ -102,7 +103,8 @@ contains
         !! server closes a connection that rests, and then the first request
         !! after a rest fails: repeat it if it may arrive twice. A line on which
         !! nothing moves ends the request after `client%idle_limit`, with the
-        !! code STD_ERR_BUSY like the limit. The end of a long request may still
+        !! code STD_ERR_BUSY like the limit, and so does `client%is_over` if it
+        !! becomes true before all is sent. The end of a long request may still
         !! be on its way when all is sent, so the answer may begin later, by as
         !! much time as sending took.
         type(web_client_t), intent(inout) :: client
@@ -185,6 +187,12 @@ contains
         integer(int64) :: first
 
         do first = 1, len(text, int64), PIECE
+            if (associated(client%is_over)) then
+                if (client%is_over) then
+                    status = status_fail(STD_ERR_BUSY, 'the request was ended')
+                    return
+                end if
+            end if
             call network_send(client%connection, text(first:min(len(text, int64), first + PIECE - 1)), status, &
                 min(client%idle_limit, rest(deadline)))
             if (.not. status%ok()) return
