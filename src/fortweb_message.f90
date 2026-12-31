@@ -121,14 +121,28 @@ contains
         call move_alloc(whole, text)
     end subroutine append
 
+    pure integer function line_length(self, name) result(n)
+        !! Of the value. It is declared so, since gfortran keeps the length of a
+        !! result with `len=:` in a static variable, which all threads share.
+        class(http_message_t), intent(in) :: self
+        character(len=*), intent(in) :: name
+        integer :: i
+
+        n = 0
+        do i = 1, self%names%n
+            if (self%names%items(i)%s /= name) cycle
+            n = len(self%values%items(i)%s)
+            return
+        end do
+    end function line_length
+
     function message_header(self, name) result(value)
         !! Empty if there is no such line. The name is written in small letters.
         class(http_message_t), intent(in) :: self
         character(len=*), intent(in) :: name
-        character(len=:), allocatable :: value
+        character(len=line_length(self, name)) :: value
         integer :: i
 
-        value = ''
         do i = 1, self%names%n
             if (self%names%items(i)%s /= name) cycle
             value = self%values%items(i)%s

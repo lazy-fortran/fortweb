@@ -141,22 +141,37 @@ contains
         text(len(text):) = achar(0)
     end function labels
 
+    pure integer function value_place(self, key) result(i)
+        !! 0 if there is no such key.
+        class(service_t), intent(in) :: self
+        character(len=*), intent(in) :: key
+
+        do i = 1, self%values%n
+            if (index(to_lower(self%values%items(i)%s), to_lower(key)//'=') == 1) return
+        end do
+        i = 0
+    end function value_place
+
+    pure integer function value_length(self, key) result(n)
+        class(service_t), intent(in) :: self
+        character(len=*), intent(in) :: key
+        integer :: i
+
+        n = 0
+        i = value_place(self, key)
+        if (i > 0) n = len(self%values%items(i)%s) - len(key) - 1
+    end function value_length
+
     function service_value(self, key) result(value)
         !! Empty if there is no such key. The case of its letters does not
         !! matter.
         class(service_t), intent(in) :: self
         character(len=*), intent(in) :: key
-        character(len=:), allocatable :: value
+        character(len=value_length(self, key)) :: value
         integer :: i
 
-        value = ''
-        do i = 1, self%values%n
-            associate (item => self%values%items(i)%s)
-                if (index(to_lower(item), to_lower(key)//'=') /= 1) cycle
-                value = item(len(key) + 2:)
-                return
-            end associate
-        end do
+        i = value_place(self, key)
+        if (i > 0) value = self%values%items(i)%s(len(key) + 2:)
     end function service_value
 
     ! reading
