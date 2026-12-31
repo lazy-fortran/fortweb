@@ -104,7 +104,7 @@ contains
         encoded = buffer(:n)
     end subroutine url_encode
 
-    subroutine url_decode(encoded, text, plus_is_blank)
+    pure subroutine url_decode(encoded, text, plus_is_blank)
         !! What is not % and two digits stays as it is. In a query, but not in a
         !! path, + stands for a blank.
         character(len=*), intent(in) :: encoded
@@ -138,16 +138,33 @@ contains
     pure function target_path(target) result(path)
         !! Without the query, not decoded.
         character(len=*), intent(in) :: target
-        character(len=:), allocatable :: path
+        character(len=index(target//'?', '?') - 1) :: path
 
         path = target
-        if (index(target, '?') > 0) path = target(:index(target, '?') - 1)
     end function target_path
+
+    pure integer function value_length(target, key) result(n)
+        character(len=*), intent(in) :: target, key
+        character(len=:), allocatable :: whole
+
+        call find_value(target, key, whole)
+        n = len(whole)
+    end function value_length
 
     function target_value(target, key) result(value)
         !! What the query has for `key`, decoded. Empty if it has nothing.
         character(len=*), intent(in) :: target, key
-        character(len=:), allocatable :: value
+        character(len=value_length(target, key)) :: value
+        character(len=:), allocatable :: whole
+
+        call find_value(target, key, whole)
+        value = whole
+    end function target_value
+
+    pure subroutine find_value(target, key, value)
+        !! What the query has for `key`, decoded. Empty if it has nothing.
+        character(len=*), intent(in) :: target, key
+        character(len=:), allocatable, intent(out) :: value
         character(len=:), allocatable :: name
         integer :: first, last, equals
 
@@ -167,7 +184,7 @@ contains
             end if
             first = last + 2
         end do
-    end function target_value
+    end subroutine find_value
 
     pure integer function number(text)
         !! -1 for anything but one to five digits.

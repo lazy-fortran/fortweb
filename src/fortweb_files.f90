@@ -70,12 +70,21 @@ contains
         if (name(len(name):) == '/') file = file//'index.html'
     end subroutine file_of_path
 
-    pure function content_type(path) result(kind)
-        !! Not for several threads, which call `kind_of_file`.
+    pure integer function kind_length(path) result(n)
         character(len=*), intent(in) :: path
         character(len=:), allocatable :: kind
 
         call kind_of_file(path, kind)
+        n = len(kind)
+    end function kind_length
+
+    pure function content_type(path) result(kind)
+        character(len=*), intent(in) :: path
+        character(len=kind_length(path)) :: kind
+        character(len=:), allocatable :: whole
+
+        call kind_of_file(path, whole)
+        kind = whole
     end function content_type
 
     pure subroutine kind_of_file(path, kind)
