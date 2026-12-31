@@ -28,6 +28,7 @@ program test_server
     type(status_t) :: status
     character(len=:), allocatable :: root, base
     integer :: port
+    logical, target :: is_over = .false.
 
     call program_arguments(arguments)
     if (arguments%n > 0) then
@@ -42,6 +43,7 @@ program test_server
     call many()
     call events()
     call failures()
+    call ended_request()
     call idle_lines()
     call program_close(run, status)
     call folder_remove_tree(root, status)
@@ -411,6 +413,50 @@ contains
         call background_wait(other)
         call network_close(listener, status)
     end subroutine idle_lines
+
+    subroutine ended_request()
+        !! Another thread ends a long request while its body is sent.
+        type(listener_t), target :: listener
+        type(http_message_t) :: request, answer
+        type(web_client_t) :: client
+        type(background_t) :: other
+        integer(int64) :: start
+
+        call network_listen(listener, 0, status)
+        call background_start(other, sip, c_loc(listener))
+        call client_open(client, '127.0.0.1', listener%port)
+        client%is_over => is_over
+        request%method = 'PUT'
+        request%target = '/'
+        request%body = repeat('x', 67108864)
+        start = time_steady()
+        call client_ask(client, request, answer, status, 60*SECOND)
+        call check(status%code == STD_ERR_BUSY .and. .not. client%is_open .and. time_steady() - start < 3*SECOND, &
+            'a request that is ended')
+        call background_wait(other)
+        call network_close(listener, status)
+    end subroutine ended_request
+
+    subroutine sip(context)
+        !! Takes a little of a request, tells that it is over, and goes on slowly.
+        type(c_ptr), intent(in) :: context
+        type(listener_t), pointer :: listener
+        type(connection_t) :: connection
+        character(len=:), allocatable :: text
+        type(status_t) :: state
+        integer :: i
+
+        call c_f_pointer(context, listener)
+        call network_accept(connection, listener, state, 10*SECOND)
+        do i = 1, 200
+            if (i == 10) is_over = .true.
+            if (state%ok()) call network_receive(connection, text, state, SECOND)
+            if (.not. state%ok()) exit
+            if (len(text) == 0) exit
+            call time_sleep(20*MILLISECOND)
+        end do
+        call network_close(connection, state)
+    end subroutine sip
 
     subroutine drip(context)
         !! Ten bytes in more than two seconds, and to the next request only half
